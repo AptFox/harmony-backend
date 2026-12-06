@@ -1,5 +1,6 @@
 package iterative.harmony.backend.service
 
+import iterative.harmony.backend.controller.responses.PlayerEligibilityResponse
 import iterative.harmony.backend.exception.ImportException
 import iterative.harmony.backend.model.Franchise
 import iterative.harmony.backend.model.Organization
@@ -412,6 +413,38 @@ class PlayerServiceTest {
                     "222" to listOf(otherUserId, user.userId),
                 ),
                 context.userIdsByDiscordId,
+            )
+        }
+    }
+
+    @Nested
+    @DisplayName("getTeamEligibility")
+    inner class GetTeamEligibility {
+        private fun teammate(id: Long, name: String, eligibleThrough: String?) =
+            Player(
+                    name = name,
+                    organization = org,
+                    skillGroup = academy,
+                    team = sharksAcademy,
+                    user = user,
+                    teamRole = null,
+                    eligibleThrough = eligibleThrough,
+                )
+                .withId(id)
+
+        @Test
+        fun `lists each player's eligibility sorted by name`() {
+            whenever(playerRepositoryMock.findAllByTeam(sharksAcademy))
+                .thenReturn(listOf(teammate(101, "Zed", "15 Oct 2026"), teammate(102, "Amy", null)))
+
+            val eligibility = playerService.getTeamEligibility(sharksAcademy)
+
+            assertEquals(
+                listOf(
+                    PlayerEligibilityResponse(102, "Amy", null),
+                    PlayerEligibilityResponse(101, "Zed", "15 Oct 2026"),
+                ),
+                eligibility,
             )
         }
     }
