@@ -7,6 +7,7 @@ import iterative.harmony.backend.controller.responses.TeamAvailabilityResponse
 import iterative.harmony.backend.controller.responses.TimeOffResponse
 import iterative.harmony.backend.controller.responses.WeeklyAvailabilityResponse
 import iterative.harmony.backend.service.AvailabilityService
+import iterative.harmony.backend.service.TeamAccessService
 import iterative.harmony.backend.util.RoleConstants
 import iterative.harmony.backend.util.getLogger
 import jakarta.validation.Valid
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController
 class AvailabilityController {
     private val log = getLogger()
     @Autowired private lateinit var availabilityService: AvailabilityService
+    @Autowired private lateinit var teamAccessService: TeamAccessService
 
     @PreAuthorize("hasRole('${RoleConstants.USER_ROLE}')")
     @GetMapping("/@me")
@@ -61,7 +63,11 @@ class AvailabilityController {
 
     @PreAuthorize("hasRole('${RoleConstants.USER_ROLE}')")
     @GetMapping("/weekly/team/{teamId}")
-    fun getTeamAvailability(@PathVariable teamId: Long): ResponseEntity<TeamAvailabilityResponse> {
+    fun getTeamAvailability(
+        @PathVariable teamId: Long,
+        principal: Principal,
+    ): ResponseEntity<TeamAvailabilityResponse> {
+        teamAccessService.requireFranchiseMember(teamId, principal.name)
         val response = availabilityService.getTeamAvailability(teamId)
         val status = if (!response.error.isNullOrEmpty()) HttpStatus.BAD_REQUEST else HttpStatus.OK
 

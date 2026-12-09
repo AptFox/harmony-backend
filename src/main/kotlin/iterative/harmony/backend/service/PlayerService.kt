@@ -2,6 +2,7 @@ package iterative.harmony.backend.service
 
 import io.sentry.Sentry
 import io.sentry.SentryLevel
+import iterative.harmony.backend.controller.responses.PlayerEligibilityResponse
 import iterative.harmony.backend.controller.responses.PlayerMapper
 import iterative.harmony.backend.controller.responses.PlayerResponse
 import iterative.harmony.backend.exception.ImportException
@@ -68,6 +69,16 @@ class PlayerService {
         val player = playerRepository.findByUserAndOrganization(userProxy, orgProxy)
         if (player.isEmpty) throw PlayerNotFoundException(orgId, userId)
         return playerMapper.toPlayerResponse(player.get())
+    }
+
+    /** Lists each player on the team with their eligibility, sorted by name. */
+    fun getTeamEligibility(team: Team): List<PlayerEligibilityResponse> {
+        return playerRepository
+            .findAllByTeam(team)
+            .map { player ->
+                PlayerEligibilityResponse(player.id!!, player.name, player.eligibleThrough)
+            }
+            .sortedBy { it.playerName }
     }
 
     fun buildImportContext(org: Organization): PlayerImportContext {
