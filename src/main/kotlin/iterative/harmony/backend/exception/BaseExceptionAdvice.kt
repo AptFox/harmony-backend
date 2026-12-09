@@ -38,9 +38,16 @@ class BaseExceptionAdvice {
         Sentry.captureException(ex)
     }
 
-    @ExceptionHandler(UserNotFoundException::class)
+    @ExceptionHandler(UserNotFoundException::class, TeamNotFoundException::class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
-    fun notFoundExceptionHandler(ex: UserNotFoundException): String? {
+    fun notFoundExceptionHandler(ex: RuntimeException): String? {
+        logException(ex)
+        return null
+    }
+
+    @ExceptionHandler(TeamAccessDeniedException::class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    fun forbiddenExceptionHandler(ex: TeamAccessDeniedException): String? {
         logException(ex)
         return null
     }
