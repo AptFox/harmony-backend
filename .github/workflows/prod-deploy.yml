@@ -6,7 +6,7 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -16,7 +16,23 @@ jobs:
     steps:
       # Checkout the code
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate release version
+        id: versioning
+        run: |
+          VERSION=$(bash .github/scripts/next-version.sh HEAD)
+          LATEST_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          if [ "$VERSION" = "$LATEST_TAG" ]; then
+            SHOULD_RELEASE=false
+          else
+            SHOULD_RELEASE=true
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "SHOULD_RELEASE=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Release version: $VERSION (new release: $SHOULD_RELEASE)"
 
       # Log in to GHCR
       - name: Log in to GHCR
@@ -28,11 +44,16 @@ jobs:
 
       # Build image
       - name: Build new container image
-        run: docker build -t ${{ vars.IMAGE_NAME }}:latest .
+        env:
+          VERSION: ${{ steps.versioning.outputs.VERSION }}
+        run: |
+          docker build \
+            -t ${{ vars.IMAGE_NAME }}:latest \
+            -t ${{ vars.IMAGE_NAME }}:$VERSION .
 
       # Push image
       - name: Push image
-        run: docker push ${{ vars.IMAGE_NAME }}:latest
+        run: docker push --all-tags ${{ vars.IMAGE_NAME }}
 
       # Trigger deploy on VPS (web hook)
       - name: Trigger prod deployment
@@ -43,3 +64,14 @@ jobs:
             -H "Content-Type: application/json" \
             -H "x-api-key: ${{ secrets.API_KEY }}" \
             -d "{ \"applicationId\": \"${{ secrets.APP_ID }}\" }"
+
+      - name: Create GitHub release
+        if: success() && steps.versioning.outputs.SHOULD_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.versioning.outputs.VERSION }}
+        run: |
+          gh release create "$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION" \
+            --generate-notes
