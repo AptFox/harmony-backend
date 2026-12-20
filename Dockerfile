@@ -18,7 +18,9 @@ COPY src ./src
 RUN ./gradlew bootJar --no-daemon
 
 # Stage 2: Create the production image
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:21-jre-noble
+
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
 RUN groupadd -r spring && useradd -r -g spring spring
