@@ -55,6 +55,7 @@ class AvailabilityService {
     private val ONE_DAY = Duration.ofDays(1)
     private val ONE_HOUR = Duration.ofHours(1)
     private val THREE_MONTHS = Duration.ofDays(90)
+    private val THIRTY_DAYS = Duration.ofDays(30)
 
     fun clearCachedAvailabilityForUserTeams(userId: String) {
         val uuid = UUID.fromString(userId)
@@ -235,25 +236,25 @@ class AvailabilityService {
         val teamPlayers = playerRepository.findAllByTeam(team.get())
         log.debug("Found players: {}", teamPlayers.map { p -> p.name })
         val now = Instant.now()
-        val sevenDaysFromNow = now.plus(Duration.ofDays(7))
+        val endOfTeamScheduleWeeks = now.plus(THIRTY_DAYS)
 
         val avails = TeamAvailabilityResponse()
         teamPlayers.forEach { player ->
             log.debug("generating schedule for: ${player.name}")
             val weeklyAvailabilitySlots =
                 weeklyAvailabilitySlotRepository.findAllByUser(player.user)
-            val timeOffsInTheNextWeek =
-                timeOffRepository.findTimeOffWithinNextWeekForUser(
+            val upcomingTimeOffs =
+                timeOffRepository.findUpcomingTimeOffForUser(
                     player.user.userId!!,
                     now,
-                    sevenDaysFromNow,
+                    endOfTeamScheduleWeeks,
                 )
             val availability =
                 AvailabilityResponse(
                     weeklyAvailabilitySlotMapper.toWeeklyAvailabilitySlotResponseList(
                         weeklyAvailabilitySlots
                     ),
-                    timeOffMapper.toTimeOffResponseList(timeOffsInTheNextWeek),
+                    timeOffMapper.toTimeOffResponseList(upcomingTimeOffs),
                 )
             avails.playerSchedules.add(
                 PlayerAvailabilityResponse(player.id!!, player.name, availability)

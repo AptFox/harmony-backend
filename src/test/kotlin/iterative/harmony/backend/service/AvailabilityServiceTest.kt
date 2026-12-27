@@ -549,7 +549,7 @@ class AvailabilityServiceTest {
             whenever(playerRepositoryMock.findAllByTeam(teamMock)).thenReturn(playerMockList)
             whenever(weeklyAvailabilitySlotRepositoryMock.findAllByUser(playerMockList[0].user))
                 .thenReturn(weeklyAvailabilitySlotsMockList)
-            whenever(timeOffRepositoryMock.findTimeOffWithinNextWeekForUser(any(), any(), any()))
+            whenever(timeOffRepositoryMock.findUpcomingTimeOffForUser(any(), any(), any()))
                 .thenReturn(timeOffsMockList)
             whenever(
                     weeklyAvailabilitySlotMapperMock.toWeeklyAvailabilitySlotResponseList(
