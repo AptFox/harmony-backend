@@ -7,15 +7,18 @@ import iterative.harmony.backend.controller.responses.PlayerAvailabilityResponse
 import iterative.harmony.backend.controller.responses.TeamAvailabilityResponse
 import iterative.harmony.backend.controller.responses.TimeOffMapper
 import iterative.harmony.backend.controller.responses.TimeOffResponse
+import iterative.harmony.backend.controller.responses.WeeklyAvailabilityConfirmationResponse
 import iterative.harmony.backend.controller.responses.WeeklyAvailabilityResponse
 import iterative.harmony.backend.controller.responses.WeeklyAvailabilitySlotMapper
 import iterative.harmony.backend.model.TimeOff
 import iterative.harmony.backend.model.User
+import iterative.harmony.backend.model.WeeklyAvailabilityConfirmation
 import iterative.harmony.backend.model.WeeklyAvailabilitySlot
 import iterative.harmony.backend.repository.PlayerRepository
 import iterative.harmony.backend.repository.TeamRepository
 import iterative.harmony.backend.repository.TimeOffRepository
 import iterative.harmony.backend.repository.UserRepository
+import iterative.harmony.backend.repository.WeeklyAvailabilityConfirmationRepository
 import iterative.harmony.backend.repository.WeeklyAvailabilitySlotRepository
 import iterative.harmony.backend.util.AvailabilityConstants.DAYS_OF_WEEK
 import iterative.harmony.backend.util.AvailabilityConstants.END_TIME_BEFORE_START
@@ -45,6 +48,9 @@ class AvailabilityService {
     @Autowired
     private lateinit var weeklyAvailabilitySlotRepository: WeeklyAvailabilitySlotRepository
     @Autowired private lateinit var timeOffRepository: TimeOffRepository
+    @Autowired
+    private lateinit var weeklyAvailabilityConfirmationRepository:
+        WeeklyAvailabilityConfirmationRepository
     @Autowired private lateinit var userRepository: UserRepository
     @Autowired private lateinit var playerRepository: PlayerRepository
     @Autowired private lateinit var timeOffMapper: TimeOffMapper
@@ -55,6 +61,7 @@ class AvailabilityService {
     private val ONE_DAY = Duration.ofDays(1)
     private val ONE_HOUR = Duration.ofHours(1)
     private val THREE_MONTHS = Duration.ofDays(90)
+    private val THIRTY_DAYS = Duration.ofDays(30)
 
     fun clearCachedAvailabilityForUserTeams(userId: String) {
         val uuid = UUID.fromString(userId)
@@ -89,7 +96,38 @@ class AvailabilityService {
                 weeklyAvailabilitySlots
             ),
             timeOffMapper.toTimeOffResponseList(timeOffs),
+            getConfirmedAt(user),
         )
+    }
+
+    /** When the user last confirmed their weekly availability, or null if they never have. */
+    private fun getConfirmedAt(user: User): Instant? =
+        weeklyAvailabilityConfirmationRepository.findByUser(user)?.confirmedAt
+
+    /** Records that the user confirmed their weekly availability now, replacing any earlier one. */
+    @Transactional
+    fun confirmWeeklyAvailability(userId: String): WeeklyAvailabilityConfirmationResponse {
+        val confirmedAt = saveConfirmation(userId)
+        clearCachedAvailabilityForUserTeams(userId)
+        return WeeklyAvailabilityConfirmationResponse(confirmedAt)
+    }
+
+    /** Upserts the user's single confirmation row with the current time and returns that time. */
+    private fun saveConfirmation(userId: String): Instant {
+        val userProxy = getUserProxyFromUuidString(userId)
+        val now = Instant.now()
+        val existingConfirmation = weeklyAvailabilityConfirmationRepository.findByUser(userProxy)
+        if (existingConfirmation == null) {
+            log.debug("Saving first weekly availability confirmation")
+            weeklyAvailabilityConfirmationRepository.save(
+                WeeklyAvailabilityConfirmation(user = userProxy, confirmedAt = now)
+            )
+        } else {
+            log.debug("Updating weekly availability confirmation")
+            existingConfirmation.confirmedAt = now
+            weeklyAvailabilityConfirmationRepository.save(existingConfirmation)
+        }
+        return now
     }
 
     private fun getFutureTimeOffs(user: User): List<TimeOff> {
@@ -132,6 +170,7 @@ class AvailabilityService {
                 )
             }
         val slotsFromDb = weeklyAvailabilitySlotRepository.saveAll(slotsToSave)
+        saveConfirmation(userId)
         clearCachedAvailabilityForUserTeams(userId)
         return WeeklyAvailabilityResponse(
             weeklyAvailabilitySlotMapper.toWeeklyAvailabilitySlotResponseList(slotsFromDb)
@@ -235,25 +274,26 @@ class AvailabilityService {
         val teamPlayers = playerRepository.findAllByTeam(team.get())
         log.debug("Found players: {}", teamPlayers.map { p -> p.name })
         val now = Instant.now()
-        val sevenDaysFromNow = now.plus(Duration.ofDays(7))
+        val endOfTeamScheduleWeeks = now.plus(THIRTY_DAYS)
 
         val avails = TeamAvailabilityResponse()
         teamPlayers.forEach { player ->
             log.debug("generating schedule for: ${player.name}")
             val weeklyAvailabilitySlots =
                 weeklyAvailabilitySlotRepository.findAllByUser(player.user)
-            val timeOffsInTheNextWeek =
-                timeOffRepository.findTimeOffWithinNextWeekForUser(
+            val upcomingTimeOffs =
+                timeOffRepository.findUpcomingTimeOffForUser(
                     player.user.userId!!,
                     now,
-                    sevenDaysFromNow,
+                    endOfTeamScheduleWeeks,
                 )
             val availability =
                 AvailabilityResponse(
                     weeklyAvailabilitySlotMapper.toWeeklyAvailabilitySlotResponseList(
                         weeklyAvailabilitySlots
                     ),
-                    timeOffMapper.toTimeOffResponseList(timeOffsInTheNextWeek),
+                    timeOffMapper.toTimeOffResponseList(upcomingTimeOffs),
+                    getConfirmedAt(player.user),
                 )
             avails.playerSchedules.add(
                 PlayerAvailabilityResponse(player.id!!, player.name, availability)
