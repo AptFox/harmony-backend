@@ -5,6 +5,7 @@ import iterative.harmony.backend.controller.requests.WeeklyAvailabilitySlotReque
 import iterative.harmony.backend.controller.responses.AvailabilityResponse
 import iterative.harmony.backend.controller.responses.TeamAvailabilityResponse
 import iterative.harmony.backend.controller.responses.TimeOffResponse
+import iterative.harmony.backend.controller.responses.WeeklyAvailabilityConfirmationResponse
 import iterative.harmony.backend.controller.responses.WeeklyAvailabilityResponse
 import iterative.harmony.backend.service.AvailabilityService
 import iterative.harmony.backend.service.TeamAccessService
@@ -59,6 +60,14 @@ class AvailabilityController {
         val status = if (!response.errors.isNullOrEmpty()) HttpStatus.BAD_REQUEST else HttpStatus.OK
 
         return ResponseEntity.status(status).body(response)
+    }
+
+    @PreAuthorize("hasRole('${RoleConstants.USER_ROLE}')")
+    @PostMapping("/weekly/confirmation")
+    fun confirmWeeklyAvailability(principal: Principal): WeeklyAvailabilityConfirmationResponse {
+        log.debug("confirming weekly availability")
+
+        return availabilityService.confirmWeeklyAvailability(principal.name)
     }
 
     @PreAuthorize("hasRole('${RoleConstants.USER_ROLE}')")

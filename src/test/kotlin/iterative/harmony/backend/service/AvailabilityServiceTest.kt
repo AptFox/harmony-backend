@@ -13,11 +13,13 @@ import iterative.harmony.backend.model.Player
 import iterative.harmony.backend.model.Team
 import iterative.harmony.backend.model.TimeOff
 import iterative.harmony.backend.model.User
+import iterative.harmony.backend.model.WeeklyAvailabilityConfirmation
 import iterative.harmony.backend.model.WeeklyAvailabilitySlot
 import iterative.harmony.backend.repository.PlayerRepository
 import iterative.harmony.backend.repository.TeamRepository
 import iterative.harmony.backend.repository.TimeOffRepository
 import iterative.harmony.backend.repository.UserRepository
+import iterative.harmony.backend.repository.WeeklyAvailabilityConfirmationRepository
 import iterative.harmony.backend.repository.WeeklyAvailabilitySlotRepository
 import iterative.harmony.backend.util.AvailabilityConstants.DAYS_OF_WEEK
 import java.time.Duration
@@ -26,6 +28,7 @@ import java.time.LocalTime
 import java.util.Optional
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -45,6 +48,9 @@ class AvailabilityServiceTest {
     @Mock
     private lateinit var weeklyAvailabilitySlotRepositoryMock: WeeklyAvailabilitySlotRepository
     @Mock private lateinit var timeOffRepositoryMock: TimeOffRepository
+    @Mock
+    private lateinit var weeklyAvailabilityConfirmationRepositoryMock:
+        WeeklyAvailabilityConfirmationRepository
     @Mock private lateinit var userRepositoryMock: UserRepository
     @Mock private lateinit var playerRepositoryMock: PlayerRepository
     @Mock private lateinit var teamRepositoryMock: TeamRepository
@@ -94,12 +100,17 @@ class AvailabilityServiceTest {
         whenever(timeOffMapperMock.toTimeOffResponseList(timeOffs))
             .thenReturn(listOf(timeOffResponseMock))
 
+        val confirmedAt = Instant.parse("2026-12-21T15:00:00Z")
+        whenever(weeklyAvailabilityConfirmationRepositoryMock.findByUser(userMock))
+            .thenReturn(WeeklyAvailabilityConfirmation(userMock, confirmedAt))
+
         val actual = availabilityService.getCurrentUserAvailability(userId.toString())
         assertEquals(
             expected.weeklyAvailabilitySlots.first(),
             actual.weeklyAvailabilitySlots.first(),
         )
         assertEquals(expected.timeOffs.first(), actual.timeOffs.first())
+        assertEquals(confirmedAt, actual.confirmedAt)
     }
 
     @Test
@@ -315,7 +326,47 @@ class AvailabilityServiceTest {
                 }
                 verify(weeklyAvailabilitySlotRepositoryMock).saveAll(expectedUnmergedSlots)
                 verify(weeklyAvailabilitySlotRepositoryMock).deleteAllByUser(userMock)
+                verify(weeklyAvailabilityConfirmationRepositoryMock)
+                    .save(argThat<WeeklyAvailabilityConfirmation> { user == userMock })
             }
+        }
+    }
+
+    @Nested
+    @DisplayName("confirmWeeklyAvailability")
+    inner class ConfirmWeeklyAvailability() {
+        @Test
+        fun `saves a first confirmation and returns its time`() {
+            whenever(userRepositoryMock.getReferenceById(userId)).thenReturn(userMock)
+            whenever(userRepositoryMock.findById(userId)).thenReturn(Optional.of(userMock))
+            val before = Instant.now()
+
+            val response = availabilityService.confirmWeeklyAvailability(userId.toString())
+
+            verify(weeklyAvailabilityConfirmationRepositoryMock)
+                .save(
+                    argThat<WeeklyAvailabilityConfirmation> {
+                        user == userMock && confirmedAt == response.confirmedAt
+                    }
+                )
+            assertTrue(!response.confirmedAt.isBefore(before))
+            verify(cacheService).clearUserAvailabilityCache(userId.toString())
+        }
+
+        @Test
+        fun `moves an earlier confirmation to now`() {
+            val lastWeek = Instant.now().minus(Duration.ofDays(7))
+            val existingConfirmation = WeeklyAvailabilityConfirmation(userMock, lastWeek)
+            whenever(userRepositoryMock.getReferenceById(userId)).thenReturn(userMock)
+            whenever(userRepositoryMock.findById(userId)).thenReturn(Optional.of(userMock))
+            whenever(weeklyAvailabilityConfirmationRepositoryMock.findByUser(userMock))
+                .thenReturn(existingConfirmation)
+
+            val response = availabilityService.confirmWeeklyAvailability(userId.toString())
+
+            verify(weeklyAvailabilityConfirmationRepositoryMock).save(existingConfirmation)
+            assertEquals(response.confirmedAt, existingConfirmation.confirmedAt)
+            assertTrue(existingConfirmation.confirmedAt.isAfter(lastWeek))
         }
     }
 
@@ -549,7 +600,7 @@ class AvailabilityServiceTest {
             whenever(playerRepositoryMock.findAllByTeam(teamMock)).thenReturn(playerMockList)
             whenever(weeklyAvailabilitySlotRepositoryMock.findAllByUser(playerMockList[0].user))
                 .thenReturn(weeklyAvailabilitySlotsMockList)
-            whenever(timeOffRepositoryMock.findTimeOffWithinNextWeekForUser(any(), any(), any()))
+            whenever(timeOffRepositoryMock.findUpcomingTimeOffForUser(any(), any(), any()))
                 .thenReturn(timeOffsMockList)
             whenever(
                     weeklyAvailabilitySlotMapperMock.toWeeklyAvailabilitySlotResponseList(
@@ -559,6 +610,9 @@ class AvailabilityServiceTest {
                 .thenReturn(weeklyAvailabilitySlotResponseMockList)
             whenever(timeOffMapperMock.toTimeOffResponseList(timeOffsMockList))
                 .thenReturn(timeOffResponseMockList)
+            val confirmedAt = Instant.parse("2026-12-21T15:00:00Z")
+            whenever(weeklyAvailabilityConfirmationRepositoryMock.findByUser(userMock))
+                .thenReturn(WeeklyAvailabilityConfirmation(userMock, confirmedAt))
 
             val expected =
                 TeamAvailabilityResponse(
@@ -570,6 +624,7 @@ class AvailabilityServiceTest {
                                 AvailabilityResponse(
                                     weeklyAvailabilitySlotResponseMockList,
                                     timeOffResponseMockList,
+                                    confirmedAt,
                                 ),
                             )
                         )

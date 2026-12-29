@@ -30,13 +30,13 @@ interface TimeOffRepository : JpaRepository<TimeOff, Long> {
         SELECT t FROM TimeOff t 
         WHERE t.user.userId = :userId 
         AND (t.startTime > :now OR t.endTime > :now)
-        AND (t.startTime < :sevenDaysFromNow OR t.endTime < :sevenDaysFromNow)
+        AND (t.startTime < :until OR t.endTime < :until)
     """
     )
-    fun findTimeOffWithinNextWeekForUser(
+    fun findUpcomingTimeOffForUser(
         @Param("userId") userId: UUID,
         @Param("now") now: Instant,
-        @Param("sevenDaysFromNow") sevenDaysFromNow: Instant,
+        @Param("until") until: Instant,
     ): List<TimeOff>
 
     fun findAllByUserAndEndTimeIsBefore(user: User, now: Instant): List<TimeOff>
